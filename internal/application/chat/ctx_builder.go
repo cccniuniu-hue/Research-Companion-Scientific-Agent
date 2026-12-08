@@ -45,6 +45,15 @@ func (a *UnifiedAgent) buildSystemPrompt(memPrefix, basePrompt string) string {
 	return memPrefix + "\n\n" + basePrompt
 }
 
+// buildCacheAwareSystemPrompt 固定提示词在前、三段式记忆在后：
+// 固定提示词 + 冻结区 + 快照区 构成稳定前缀，动态区放最后，最大化前缀缓存命中。
+func (a *UnifiedAgent) buildCacheAwareSystemPrompt(memPrefix, basePrompt string) string {
+	if memPrefix == "" {
+		return basePrompt
+	}
+	return basePrompt + "\n\n" + memPrefix
+}
+
 // buildHistoryMessages 将 STM 历史消息转为 LLM 消息列表（末尾附上当前 user query）。
 // userID 为空（未登录）时只返回当前 query，不注入任何历史——避免泄漏其他用户上下文。
 func (a *UnifiedAgent) buildHistoryMessages(userID, query string) []llm.Message {

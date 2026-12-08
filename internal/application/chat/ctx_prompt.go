@@ -22,6 +22,8 @@ type promptCtx struct {
 	assembler   *promptctx.ContextAssembler
 	taskMem     *promptctx.TaskMemBuffer
 	toolTracker *promptctx.ToolStateTracker
+	// snapshots 保存后台折叠出的旧对话摘要（快照区）。
+	snapshots *promptctx.SnapshotStore
 }
 
 // assemble 调 ContextAssembler 装配本次推理的 RuntimeContext，并返回渲染后的字符串。
@@ -30,8 +32,8 @@ func (p *promptCtx) assemble(ctx context.Context, q promptctx.Query) string {
 	if p == nil || p.assembler == nil || ctx.Err() != nil || q.UserID != usercontext.UserIDFromContext(ctx) {
 		return ""
 	}
-	rc := p.assembler.Assemble(ctx, q)
-	return rc.Render()
+	// Cache-Aware 三段式：冻结区 → 阶段快照区 → 动态区。
+	return p.assembler.AssembleLayers(ctx, q).String()
 }
 
 // resetTaskMem 只清理当前请求用户的指定任务，不影响其他并发任务。

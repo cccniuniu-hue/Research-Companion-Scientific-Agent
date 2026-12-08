@@ -16,6 +16,7 @@
 package chat
 
 import (
+	"agi-assistant/internal/domain/memory/eventlog"
 	"agi-assistant/internal/domain/memory/preference"
 	"agi-assistant/internal/domain/tool"
 	"agi-assistant/internal/infrastructure/llm"
@@ -129,7 +130,8 @@ func (a *UnifiedAgent) prepare(ctx context.Context, query string, opts ChatOptio
 
 	// 更新短期记忆 + 持久化
 	if hasUser {
-		a.mem.STM(userID).Add("user", query)
+		// 原文先落账本拿 event_id，再进窗口；窗口淘汰时只折叠、不丢原文
+		a.mem.STM(userID).AddWithID("user", query, a.recordEvent(userID, eventlog.KindUser, "", query))
 		a.repos.chat.Save(userID, "user", query)
 	}
 
@@ -230,7 +232,7 @@ func (a *UnifiedAgent) dispatch(ctx context.Context, pr preparedRequest, resp *R
 		emit(onEvent, "rag_result", map[string]interface{}{"search_results": results})
 		emit(onEvent, "token", map[string]string{"content": answer})
 	default: // chat
-		systemPrompt := a.buildSystemPrompt(pr.memPrefix, "你是一个简洁的AI助手。结合你掌握的用户信息，使回答更个性化。")
+		systemPrompt := a.buildCacheAwareSystemPrompt(pr.memPrefix, "你是一个简洁的AI助手。结合你掌握的用户信息，使回答更个性化。")
 		resp.Answer = a.chatLLM(ctx, systemPrompt, pr.histMsgs, onEvent)
 	}
 }
@@ -242,8 +244,13 @@ func (a *UnifiedAgent) finalize(ctx context.Context, query string, resp *Respons
 	hasUser := userID != ""
 
 	if hasUser {
-		a.mem.STM(userID).Add("assistant", resp.Answer)
+		a.mem.STM(userID).AddWithID("assistant", resp.Answer, a.recordEvent(userID, eventlog.KindAssistant, "", resp.Answer))
 		a.repos.chat.Save(userID, "assistant", resp.Answer)
+	}
+
+	// 回复已生成：后台异步折叠本轮被窗口淘汰的旧消息（不阻塞用户）
+	if hasUser {
+		a.flushFold(userID)
 	}
 
 	// 双源记忆抽取：

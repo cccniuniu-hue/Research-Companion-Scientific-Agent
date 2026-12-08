@@ -130,7 +130,7 @@ func (a *UnifiedAgent) llmPlanGraph(ctx context.Context, query string, ts map[st
 
 	plannerBase := "你是一个精准的任务规划器，只在必要时才调用工具，不做无意义的调用。能识别工具间的依赖关系和可竞速的同类工具。"
 	if memPrefix != "" {
-		plannerBase = memPrefix + "\n\n" + plannerBase + "\n注意：用户偏好可能影响工具参数选择（如城市、时区等），请在参数中体现。"
+		plannerBase = plannerBase + "\n注意：用户偏好可能影响工具参数选择（如城市、时区等），请在参数中体现。\n\n" + memPrefix
 	}
 	raw := a.llm.ChatContextFast(ctx, plannerBase,
 		[]llm.Message{{Role: "user", Content: planPrompt}})

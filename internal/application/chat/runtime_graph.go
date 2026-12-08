@@ -530,6 +530,9 @@ func (rt *GraphRuntime) executeSingleNode(ctx context.Context, nodeID graph.Node
 	}
 
 	if execErr != nil {
+		if node.Type != graph.NodeTypeSubAgent {
+			rt.agent.recordToolEvents(ctx, executor, params, "", execErr)
+		}
 		errMsg := execErr.Error()
 		logger.C(ctx).Warn("node exec failed", "id", nodeID, "type", node.Type, "executor", executor,
 			"step_timeout_ms", stepTimeout.Milliseconds(), "parent_ctx_err", ctx.Err(), "err", errMsg)
@@ -541,6 +544,12 @@ func (rt *GraphRuntime) executeSingleNode(ctx context.Context, nodeID graph.Node
 		// Failure replanning runs after every worker in this layer has returned.
 
 		return "", execErr
+	}
+
+	// 工具节点：原文先进账本，再由统一拦截层决定是否外置成存根（子 Agent 产出不外置）
+	if node.Type != graph.NodeTypeSubAgent {
+		rt.agent.recordToolEvents(ctx, executor, params, result, nil)
+		result = rt.agent.externalizeToolResult(ctx, executor, result)
 	}
 
 	// 成功

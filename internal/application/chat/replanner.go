@@ -122,7 +122,7 @@ func (a *UnifiedAgent) llmReplan(
 
 	base := "你是一个精准的任务重规划器，只在现有观察不足时才追加节点，避免无意义的调用。"
 	if memPrefix != "" {
-		base = memPrefix + "\n\n" + base
+		base = base + "\n\n" + memPrefix
 	}
 
 	raw := a.llm.ChatContextFast(ctx, base, []llm.Message{{Role: "user", Content: prompt}})

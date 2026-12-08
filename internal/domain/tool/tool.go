@@ -72,6 +72,8 @@ type ToolResult struct {
 	Error       *ToolError             `json:"error,omitempty"`
 	Duration    time.Duration          `json:"duration"`
 	Metadata    map[string]string      `json:"metadata,omitempty"` // backend/endpoint/status_code 等
+	// ArtifactID 非空表示 Payload 已被统一拦截层外置，模型只会看到存根（见 artifact.go）。
+	ArtifactID string `json:"artifact_id,omitempty"`
 }
 
 // CallResult 记录一次工具调用的完整上下文（供响应和日志使用）

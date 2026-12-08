@@ -135,6 +135,9 @@ type HarnessConfig struct {
 	RetryDelayMs  int
 	StepTimeoutMs int
 	MaxIterations int
+	// ArtifactThreshold 工具结果超过该字符数（rune）时外置为 artifact 存根；
+	// 0 使用默认值 6000，负数表示关闭外置。
+	ArtifactThreshold int
 }
 
 // SearchConfig 搜索 API（Tavily 等）
@@ -299,10 +302,11 @@ type yamlFile struct {
 		} `yaml:"consolidation"`
 	} `yaml:"memory"`
 	Harness struct {
-		MaxRetries    int `yaml:"max_retries"`
-		RetryDelayMs  int `yaml:"retry_delay_ms"`
-		StepTimeoutMs int `yaml:"step_timeout_ms"`
-		MaxIterations int `yaml:"max_iterations"`
+		MaxRetries        int `yaml:"max_retries"`
+		RetryDelayMs      int `yaml:"retry_delay_ms"`
+		StepTimeoutMs     int `yaml:"step_timeout_ms"`
+		MaxIterations     int `yaml:"max_iterations"`
+		ArtifactThreshold int `yaml:"artifact_threshold"`
 	} `yaml:"harness"`
 	Server struct {
 		Port string `yaml:"port"`
@@ -453,10 +457,11 @@ func DefaultConfig() *APIConfig {
 			MemoryConsolidationTrigger:    y.Memory.Consolidation.TriggerInterval,
 		},
 		HarnessConfig: HarnessConfig{
-			MaxRetries:    y.Harness.MaxRetries,
-			RetryDelayMs:  y.Harness.RetryDelayMs,
-			StepTimeoutMs: y.Harness.StepTimeoutMs,
-			MaxIterations: y.Harness.MaxIterations,
+			MaxRetries:        y.Harness.MaxRetries,
+			RetryDelayMs:      y.Harness.RetryDelayMs,
+			StepTimeoutMs:     y.Harness.StepTimeoutMs,
+			MaxIterations:     y.Harness.MaxIterations,
+			ArtifactThreshold: y.Harness.ArtifactThreshold,
 		},
 		SearchConfig: SearchConfig{
 			SearchAPIKey: y.Search.APIKey,
@@ -576,6 +581,10 @@ func applyDefaults(c *APIConfig) {
 	}
 	if c.MemoryConsolidationTrigger <= 0 {
 		c.MemoryConsolidationTrigger = 5
+	}
+
+	if c.ArtifactThreshold == 0 {
+		c.ArtifactThreshold = 6000
 	}
 
 	// Neo4j 默认值

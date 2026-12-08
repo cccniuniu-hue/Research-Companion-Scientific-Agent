@@ -52,6 +52,8 @@ type memoryStack struct {
 	stmMu       sync.RWMutex
 	stmByUser   map[string]*shortterm.ShortTerm
 	stmHydrator STMHydrator
+	// onEvict 在某用户 STM 窗口淘汰旧消息时回调（延后注入，可为 nil）。
+	onEvict func(userID string, evicted []shortterm.ConversationMessage)
 
 	prefMu       sync.RWMutex
 	prefByUser   map[string]*preference.Preference
@@ -127,8 +129,26 @@ func (m *memoryStack) STM(userID string) *shortterm.ShortTerm {
 			s.Hydrate(toSTMMessages(hist))
 		}
 	}
+	s.SetOnEvict(func(evicted []shortterm.ConversationMessage) {
+		if fn := m.evictHook(); fn != nil {
+			fn(userID, evicted)
+		}
+	})
 	m.stmByUser[userID] = s
 	return s
+}
+
+// setEvictHook 注入淘汰回调（并发安全）。
+func (m *memoryStack) setEvictHook(fn func(userID string, evicted []shortterm.ConversationMessage)) {
+	m.stmMu.Lock()
+	m.onEvict = fn
+	m.stmMu.Unlock()
+}
+
+func (m *memoryStack) evictHook() func(userID string, evicted []shortterm.ConversationMessage) {
+	m.stmMu.RLock()
+	defer m.stmMu.RUnlock()
+	return m.onEvict
 }
 
 // toSTMMessages 是 hydrator 输出与 ShortTerm.Hydrate 入参之间的标识转换 hook。
