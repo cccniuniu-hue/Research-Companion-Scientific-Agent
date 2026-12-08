@@ -74,6 +74,7 @@ harness:
   retry_delay_ms: 200
   step_timeout_ms: 5000
   max_iterations: 5
+  artifact_threshold: 6000   # 工具结果超过该字符数则外置为 artifact 存根；负数=关闭
 
 server:
   port: "8090"

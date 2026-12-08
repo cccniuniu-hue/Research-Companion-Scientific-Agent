@@ -8,6 +8,7 @@ package chat
 import (
 	"agi-assistant/config"
 	"agi-assistant/internal/domain/knowledge"
+	"agi-assistant/internal/domain/memory/eventlog"
 	"agi-assistant/internal/domain/memory/shortterm"
 	"agi-assistant/internal/domain/promptctx"
 	"agi-assistant/internal/domain/rag"
@@ -67,6 +68,13 @@ type UnifiedAgent struct {
 	// skillProvider 按 userID 返回「已安装且开启」的 skill 工具集，由 main.go
 	// 注入（application/skill.Service.EnabledTools）。可为 nil（未接入广场时）。
 	skillProvider func(userID string) map[string]tool.Tool
+
+	// 事件账本（原文全量落盘）+ 后台异步折叠器；见 mem_fold.go。
+	events eventlog.Store
+	fold   *foldManager
+
+	// 大结果外置存储（Harness 拦截层）；见 tool_externalize.go。
+	artifacts tool.ArtifactStore
 }
 
 // Deps 是 UnifiedAgent 的依赖注入容器，由 main.go 在启动期组装。
@@ -84,6 +92,10 @@ type Deps struct {
 	// EnabledSkillTools 按 userID 返回已开启 skill 的工具集（Skill 广场）。
 	// 可为 nil；由 main.go 用 application/skill.Service.EnabledTools 装配。
 	EnabledSkillTools func(userID string) map[string]tool.Tool
+	// EventLog 事件账本；nil 时使用内存实现（重启丢失）。
+	EventLog eventlog.Store
+	// ArtifactStore 大结果外置存储；nil 时使用内存实现。
+	ArtifactStore tool.ArtifactStore
 }
 
 // New 创建并初始化 UnifiedAgent。
@@ -133,6 +145,11 @@ func New(cfg *config.APIConfig, deps Deps) *UnifiedAgent {
 		ragMilvusDim: cfg.RAGMilvusDim,
 	}
 	a.skillProvider = deps.EnabledSkillTools
+	a.initEventLog(deps.EventLog)
+	a.artifacts = deps.ArtifactStore
+	if a.artifacts == nil {
+		a.artifacts = tool.NewMemArtifactStore(maxArtifactsInMemory)
+	}
 	a.wireRAGCallbacks()
 	a.registerBuiltinSubAgents()
 	a.bootstrapConcurrent()
@@ -151,7 +168,8 @@ func (a *UnifiedAgent) wireRAGCallbacks() {
 		memPrefix := a.buildContextPrefix(context.Background(), userMsg, "rag")
 		fullSystem := systemPrompt
 		if memPrefix != "" {
-			fullSystem = memPrefix + "\n\n" + systemPrompt + "\n结合用户偏好和记忆，用用户熟悉的方式回答。"
+			// 固定提示词放最前，记忆三段式随后（前缀缓存友好）
+			fullSystem = systemPrompt + "\n结合用户偏好和记忆，用用户熟悉的方式回答。\n\n" + memPrefix
 		}
 		return a.llm.Chat(fullSystem, []llm.Message{{Role: "user", Content: userMsg}})
 	})
@@ -207,6 +225,9 @@ func (a *UnifiedAgent) bootstrapConcurrent() {
 // 知识检索改由「知识库」开关走 rag 模式，文档保存仍由 doc_agent 直接调用 WriteDocument。
 func (a *UnifiedAgent) registerBuiltinTools() {
 	a.RegisterTool(builtinSearchTool(a.cfg, a.llm))
+	// 按 ID 无损回查：历史原文 / 被外置的大结果
+	a.RegisterTool(a.historyDetailTool())
+	a.RegisterTool(a.fetchArtifactTool())
 }
 
 // builtinSearchTool 构造搜索能力，注册和执行使用同一个工具定义。
@@ -255,6 +276,7 @@ func (a *UnifiedAgent) buildPromptCtx() *promptCtx {
 	pc := &promptCtx{
 		taskMem:     promptctx.NewTaskMemBuffer(20),
 		toolTracker: promptctx.NewToolStateTracker(10),
+		snapshots:   promptctx.NewSnapshotStore(0),
 	}
 
 	reg := promptctx.NewSourceRegistry()
@@ -278,5 +300,6 @@ func (a *UnifiedAgent) buildPromptCtx() *promptCtx {
 		reg.Register(promptctx.NewRecallSource(a.mem.ltm))
 	}
 	pc.assembler = promptctx.NewAssembler(promptctx.DefaultSchemas(), reg)
+	pc.assembler.SetSnapshotProvider(pc.snapshots.Text)
 	return pc
 }

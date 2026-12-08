@@ -57,7 +57,7 @@ func (a *UnifiedAgent) runReAct(
 
 	// 若 Planner 决定不需要任何工具，直接走 LLM 对话
 	if len(planNodes) == 0 {
-		systemPrompt := a.buildSystemPrompt(memPrefix, "你是一个简洁的AI助手。结合你掌握的用户信息，使回答更个性化。")
+		systemPrompt := a.buildCacheAwareSystemPrompt(memPrefix, "你是一个简洁的AI助手。结合你掌握的用户信息，使回答更个性化。")
 		thought := ReActStep{Type: StepThought, Content: "分析后无需调用工具，直接回答"}
 		reactSteps = append(reactSteps, thought)
 		emit(onEvent, "step", thought)
@@ -279,7 +279,7 @@ func (a *UnifiedAgent) llmGenerate(
 	onEvent func(StreamEvent),
 ) string {
 	if len(observations) == 0 {
-		systemPrompt := a.buildSystemPrompt(memPrefix, "你是一个简洁的AI助手。结合你掌握的用户信息，使回答更个性化。")
+		systemPrompt := a.buildCacheAwareSystemPrompt(memPrefix, "你是一个简洁的AI助手。结合你掌握的用户信息，使回答更个性化。")
 		return a.chatLLM(ctx, systemPrompt, histMsgs, onEvent)
 	}
 	if !a.cfg.IsRealLLM() {
@@ -300,7 +300,7 @@ func (a *UnifiedAgent) llmGenerate(
 
 	generatorBase := "你是一个善于综合信息的AI助手，能将多个工具的执行结果整合成清晰自然的回答。"
 	if memPrefix != "" {
-		generatorBase = memPrefix + "\n\n" + generatorBase + "\n结合用户偏好，使回答更个性化。"
+		generatorBase = generatorBase + "\n结合用户偏好，使回答更个性化。\n\n" + memPrefix
 	}
 	return a.chatLLM(ctx, generatorBase, []llm.Message{{Role: "user", Content: genPrompt}}, onEvent)
 }

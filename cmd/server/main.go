@@ -14,6 +14,7 @@ import (
 	"agi-assistant/internal/infrastructure/llm"
 	"agi-assistant/internal/infrastructure/persistence/chathistory"
 	"agi-assistant/internal/infrastructure/persistence/documentrepo"
+	eventlogrepo "agi-assistant/internal/infrastructure/persistence/eventlog"
 	"agi-assistant/internal/infrastructure/persistence/longterm"
 	"agi-assistant/internal/infrastructure/persistence/memoryoutbox"
 	"agi-assistant/internal/infrastructure/persistence/memorytx"
@@ -119,6 +120,7 @@ func run() error {
 	outboxRepo := memoryoutbox.New(pgDB)
 	deps := chat.Deps{
 		ChatRepo:     chathistory.NewPGRepo(pgDB),
+		EventLog:     eventlogrepo.NewPGStore(pgDB),
 		PrefRepo:     preference.NewPGRepo(pgDB),
 		SnapRepo:     snapshot.NewPGRepo(pgDB),
 		LTMRepo:      longterm.NewPGRepo(pgDB),

@@ -16,6 +16,8 @@ type ConversationMessage struct {
 	Role      string `json:"role"`
 	Content   string `json:"content"`
 	Timestamp string `json:"timestamp"`
+	// EventID 是该消息在事件账本中的 ID（可为空：旧数据或未接入账本）。
+	EventID string `json:"event_id,omitempty"`
 }
 
 // ShortTerm 维护最近 MaxTurns 轮的对话上下文
@@ -23,6 +25,10 @@ type ShortTerm struct {
 	mu       sync.RWMutex
 	Messages []ConversationMessage `json:"messages"`
 	MaxTurns int                   `json:"max_turns"`
+
+	// onEvict 在窗口淘汰旧消息时被回调（锁外调用）。淘汰不再等于丢弃：
+	// 原文已在事件账本里，回调负责把这些消息交给后台折叠。
+	onEvict func(evicted []ConversationMessage)
 }
 
 // New 创建短期记忆，maxTurns 为保留的最大对话轮数
@@ -30,19 +36,43 @@ func New(maxTurns int) *ShortTerm {
 	return &ShortTerm{MaxTurns: max(0, maxTurns)}
 }
 
-// Add 追加一条消息，超出窗口时自动丢弃最早记录
+// SetOnEvict 注册淘汰回调；传 nil 取消。
+func (m *ShortTerm) SetOnEvict(fn func(evicted []ConversationMessage)) {
+	m.mu.Lock()
+	m.onEvict = fn
+	m.mu.Unlock()
+}
+
+// Add 追加一条消息，超出窗口时淘汰最早记录（会触发 onEvict）。
 func (m *ShortTerm) Add(role, content string) {
+	m.AddWithID(role, content, "")
+}
+
+// AddWithID 与 Add 相同，但记录该消息对应的账本 event_id。
+func (m *ShortTerm) AddWithID(role, content, eventID string) {
+	evicted, cb := m.add(role, content, eventID)
+	if len(evicted) > 0 && cb != nil {
+		cb(evicted)
+	}
+}
+
+func (m *ShortTerm) add(role, content, eventID string) ([]ConversationMessage, func([]ConversationMessage)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.Messages = append(m.Messages, ConversationMessage{
 		Role:      role,
 		Content:   content,
 		Timestamp: time.Now().Format("15:04:05"),
+		EventID:   eventID,
 	})
 	max := m.MaxTurns * 2 // 每轮 = user + assistant 两条
+	var evicted []ConversationMessage
 	if len(m.Messages) > max {
-		m.Messages = m.Messages[len(m.Messages)-max:]
+		cut := len(m.Messages) - max
+		evicted = append(evicted, m.Messages[:cut]...)
+		m.Messages = m.Messages[cut:]
 	}
+	return evicted, m.onEvict
 }
 
 // Hydrate 从持久层批量灌入历史消息（用户首次活动时从 chat_history 表预热用）。

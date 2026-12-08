@@ -53,6 +53,7 @@ type ContextAssembler struct {
 	schemas     map[string]RuntimeContextSchema
 	registry    *SourceRegistry
 	globalLimit int // 全局字符预算
+	snapshot    SnapshotProvider
 }
 
 // NewAssembler 创建 ContextAssembler
