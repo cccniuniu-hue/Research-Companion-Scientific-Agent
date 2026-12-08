@@ -239,8 +239,12 @@ func (a *UnifiedAgent) rulePlanNodes(ctx context.Context, query string, ts map[s
 			})
 		}
 	}
-	// 其余自定义工具（含 skill 广场的 skill_* 工具）：裁剪后内置只剩 search_web
-	builtins := map[string]bool{"search_web": true}
+	// 其余自定义工具（含 skill 广场的 skill_* 工具）：内置按需工具不参与无脑兜底调用
+	builtins := map[string]bool{
+		"search_web":           true,
+		"get_history_detail":   true,
+		tool.ToolFetchArtifact: true,
+	}
 	for name, t := range ts {
 		if builtins[name] {
 			continue
